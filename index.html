@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>布丁专用</title>
+
+<style>
+    /* 页面基础样式 */
+    body {
+        margin: 0;              /* 去掉默认边距 */
+        overflow: hidden;      /* 防止滚动条 */
+        background: #111;      /* 深色背景 */
+    }
+
+    /* 小球样式 */
+    .ball {
+        position: absolute;    /* 绝对定位 */
+        border-radius: 50%;    /* 圆形 */
+        pointer-events: none;  /* 不阻挡鼠标事件 */
+    }
+
+    /* 全屏按钮样式 */
+    #fullscreen-btn {
+        position: fixed;
+        top: 16px;
+        right: 16px;
+        z-index: 999;
+        background: rgba(255, 255, 255, 0.12);
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        border-radius: 8px;
+        color: #fff;
+        font-size: 18px;
+        width: 40px;
+        height: 40px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: background 0.2s;
+        backdrop-filter: blur(4px);
+    }
+
+    /* 悬停效果 */
+    #fullscreen-btn:hover {
+        background: rgba(255, 255, 255, 0.25);
+    }
+</style>
+</head>
+
+<body>
+
+<!-- 全屏按钮 -->
+<button id="fullscreen-btn" title="全屏 / 退出全屏">⛶</button>
+
+<script>
+// ====================== 全屏功能 ======================
+
+// 获取按钮
+const fsBtn = document.getElementById("fullscreen-btn");
+
+/* 判断当前是否全屏 */
+function isFullscreen() {
+    return !!(
+        document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.mozFullScreenElement ||
+        document.msFullscreenElement
+    );
+}
+
+/* 进入全屏 */
+function enterFullscreen() {
+    const el = document.documentElement;
+    if (el.requestFullscreen) el.requestFullscreen();
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    else if (el.mozRequestFullScreen) el.mozRequestFullScreen();
+    else if (el.msRequestFullscreen) el.msRequestFullscreen();
+}
+
+/* 退出全屏 */
+function exitFullscreen() {
+    if (document.exitFullscreen) document.exitFullscreen();
+    else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+    else if (document.mozCancelFullScreen) document.mozCancelFullScreen();
+    else if (document.msExitFullscreen) document.msExitFullscreen();
+}
+
+/* 更新按钮图标 */
+function updateBtnIcon() {
+    fsBtn.textContent = isFullscreen() ? "✕" : "⛶";
+    fsBtn.title = isFullscreen() ? "退出全屏" : "全屏";
+}
+
+/* 点击按钮切换全屏 */
+fsBtn.addEventListener("click", (e) => {
+    e.stopPropagation(); // 防止触发页面点击事件
+
+    if (isFullscreen()) {
+        exitFullscreen();
+    } else {
+        enterFullscreen();
+        startOnInteraction(); // 同时启动动画和音频
+    }
+
+    updateBtnIcon();
+});
+
+/* 监听全屏变化（比如按ESC退出） */
+["fullscreenchange","webkitfullscreenchange","mozfullscreenchange","MSFullscreenChange"]
+    .forEach(evt => document.addEventListener(evt, updateBtnIcon));
+
+
+// ====================== 音频系统 ======================
+
+let audioCtx = null;
+
+/* 获取或创建音频上下文 */
+function getAudioContext() {
+    if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+
+    // 如果被浏览器暂停，恢复
+    if (audioCtx.state === "suspended") {
+        audioCtx.resume();
+    }
+
+    return audioCtx;
+}
+
+
+// ====================== 音效：小球出现 ======================
+
+function playPopSound() {
+    const ctx = getAudioContext();
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator(); // 振荡器（发声）
+    const gain = ctx.createGain();      // 音量控制
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    // 随机音高
+    const baseFreq = 300 + Math.random() * 400;
+
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.4, now + 0.12);
+
+    // 音量包络（快速出现+消失）
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.35, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+
+    osc.start(now);
+    osc.stop(now + 0.2);
+}
+
+
+// ====================== 音效：滑行 ======================
+
+function playWhooshSound() {
+    const ctx = getAudioContext();
+    const now = ctx.currentTime;
+
+    // 创建噪音
+    const bufferSize = ctx.sampleRate * 0.5;
+    const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const output = noiseBuffer.getChannelData(0);
+
+    for (let i = 0; i < bufferSize; i++) {
+        output[i] = Math.random() * 2 - 1;
+    }
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = noiseBuffer;
+
+    // 低通滤波（制造“呼”的感觉）
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(800, now);
+    filter.frequency.exponentialRampToValueAtTime(200, now + 0.45);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.4, now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+
+    noise.start(now);
+    noise.stop(now + 0.5);
+}
+
+
+// ====================== 工具函数 ======================
+
+// 随机小数
+function random(min, max) {
+    return Math.random() * (max - min) + min;
+}
+
+// 随机整数
+function randomInt(min, max) {
+    return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+
+// ====================== 全局参数 ======================
+
+const g = 0.08;   // 重力加速度
+let activeBalls = 0; // 当前小球数量
+
+
+// ====================== 创建小球 ======================
+
+function createBall(params) {
+
+    const ball = document.createElement("div");
+    ball.className = "ball";
+
+    let size = params.size;
+    ball.style.width = size + "px";
+    ball.style.height = size + "px";
+    ball.style.background = params.color;
+
+    let x = params.startX;
+    let y = params.startY;
+    let vx = params.vx;
+    let vy = params.vy;
+
+    const screenWidth = window.innerWidth;
+    const screenHeight = window.innerHeight;
+
+    document.body.appendChild(ball);
+    activeBalls++;
+
+    playPopSound(); // 播放出现音效
+
+    function animate() {
+
+        // 重力作用
+        vy += g;
+
+        // 更新位置
+        x += vx;
+        y += vy;
+
+        // 小球逐渐变大
+        size += 0.15;
+
+        ball.style.width = size + "px";
+        ball.style.height = size + "px";
+        ball.style.left = x + "px";
+        ball.style.top = y + "px";
+
+        let shouldRemove = false;
+
+        // 判断是否飞出屏幕
+        if (params.direction === "left") {
+            if (x > screenWidth + 50 || y > screenHeight + 50) {
+                shouldRemove = true;
+            }
+        } else {
+            if (x < -50 || y > screenHeight + 50) {
+                shouldRemove = true;
+            }
+        }
+
+        // 删除小球
+        if (shouldRemove) {
+            ball.remove();
+            activeBalls--;
+
+            // 所有球结束后再发射下一波
+            if (activeBalls === 0) {
+                setTimeout(shootGroup, 500);
+            }
+            return;
+        }
+
+        requestAnimationFrame(animate);
+    }
+
+    requestAnimationFrame(animate);
+}
+
+
+// ====================== 发射一组小球 ======================
+
+function shootGroup() {
+
+    const screenWidth = window.innerWidth;
+    const screenHeight = window.innerHeight;
+
+    // 随机方向
+    const direction = Math.random() > 0.5 ? "left" : "right";
+
+    const size = random(35, 50);
+    const color = `hsl(${Math.random() * 360}, 80%, 60%)`;
+
+    const startY = random(screenHeight * 0.3, screenHeight * 0.8);
+    const startX = direction === "left" ? 0 : screenWidth;
+
+    const speed = random(12, 15);
+    const angle = random(20, 35) * Math.PI / 180;
+
+    let vx = speed * Math.cos(angle);
+    let vy = -speed * Math.sin(angle);
+
+    if (direction === "right") {
+        vx = -vx;
+    }
+
+    const params = { size, color, startX, startY, vx, vy, direction };
+
+    const count = randomInt(1, 5); // 一次生成1~5个球
+
+    playWhooshSound(); // 播放滑行音效（只播放一次）
+
+    // 延迟逐个生成
+    for (let i = 0; i < count; i++) {
+        setTimeout(() => {
+            createBall(params);
+        }, i * 120);
+    }
+}
+
+
+// ====================== 启动逻辑 ======================
+
+let started = false;
+
+/* 用户交互后启动（浏览器限制音频必须用户触发） */
+function startOnInteraction() {
+    if (started) return;
+    started = true;
+
+    const hint = document.getElementById("hint");
+    if (hint) hint.remove();
+
+    getAudioContext(); // 解锁音频
+    shootGroup();      // 开始动画
+}
+
+// 点击或键盘触发启动
+document.addEventListener("click", startOnInteraction);
+document.addEventListener("keydown", startOnInteraction);
+
+
+// ====================== 提示文字 ======================
+
+const hint = document.createElement("div");
+hint.id = "hint";
+
+Object.assign(hint.style, {
+    position: "fixed",
+    top: "50%",
+    left: "50%",
+    transform: "translate(-50%, -50%)",
+    color: "#fff",
+    fontSize: "20px",
+    fontFamily: "sans-serif",
+    opacity: "0.7",
+    pointerEvents: "none",
+    textAlign: "center",
+    letterSpacing: "0.1em"
+});
+
+hint.textContent = "点击任意位置开始 🎵";
+
+document.body.appendChild(hint);
+
+</script>
+
+</body>
+</html>
